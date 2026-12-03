@@ -1,0 +1,41 @@
+[project]
+name = "cloud-drive-backend"
+version = "0.1.0"
+description = "FastAPI backend for the Cloud Drive MVP"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic>=1.13,<2",
+    "asyncpg>=0.29,<1",
+    "boto3>=1.35,<2",
+    "fastapi>=0.115,<1",
+    "httpx>=0.27,<1",
+    "email-validator>=2.2,<3",
+    "PyJWT>=2.9,<3",
+    "pwdlib[argon2]>=0.2,<1",
+    "pydantic-settings>=2.6,<3",
+    "sqlalchemy[asyncio]>=2.0.36,<3",
+    "uvicorn[standard]>=0.32,<1",
+    "slowapi>=0.1.10",
+    "redis>=5,<7",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3,<9",
+    "pytest-asyncio>=0.24,<1",
+    "ruff>=0.8,<1",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
