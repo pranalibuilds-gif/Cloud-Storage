@@ -22,7 +22,7 @@ class User(TimestampMixin, Base):
             "(oauth_provider IS NOT NULL AND oauth_sub IS NOT NULL)",
             name="oauth_identity_pair",
         ),
-        CheckConstraint("quota_limit_bytes > 0", name="positive_quota"),
+        CheckConstraint("quota_limit_bytes >= 0", name="nonnegative_quota"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)

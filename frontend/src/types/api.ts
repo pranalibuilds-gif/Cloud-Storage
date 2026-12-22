@@ -140,3 +140,47 @@ export interface ApiDetail {
   used_bytes?: number
   requested_bytes?: number
 }
+
+export interface FileVersionItem {
+  id: string
+  file_id: string
+  version_number: number
+  size_bytes: number
+  mime_type: string
+  created_by_id: string
+  created_at: string
+}
+
+export interface MultipartInitResponse {
+  upload_id: string
+  file: FileItem
+  expires_at: string
+}
+
+export interface TagItem {
+  id: string
+  owner_id: string
+  name: string
+  created_by_id: string
+  created_at: string
+}
+
+export interface QuotaSummary {
+  user_id: string
+  used_bytes: number
+  quota_limit_bytes: number
+  available_bytes: number
+  tier: string
+}
+
+export interface ActivityItem {
+  id: string
+  owner_id: string
+  actor_type: 'user' | 'system' | 'public_visitor'
+  actor_id: string | null
+  action: string
+  resource_type: string
+  resource_id: string | null
+  metadata: Record<string, string | number | boolean | null>
+  created_at: string
+}

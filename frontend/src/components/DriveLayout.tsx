@@ -10,6 +10,7 @@ import {
   Share2,
   Star,
   Trash2,
+  Activity,
 } from 'lucide-react'
 import { NavLink, Outlet, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
@@ -89,6 +90,9 @@ export function DriveLayout() {
           </NavLink>
           <NavLink className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`} to="/trash">
             <Trash2 size={18} /> Trash
+          </NavLink>
+          <NavLink className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`} to="/workspace">
+            <Activity size={18} /> Activity & quota
           </NavLink>
         </nav>
 

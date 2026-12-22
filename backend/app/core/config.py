@@ -8,6 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MAX_FILE_SIZE_BYTES = 104_857_600
 DEFAULT_QUOTA_BYTES = 1_073_741_824
+DEFAULT_TRASH_RETENTION_DAYS = 30
 
 
 class Settings(BaseSettings):
@@ -44,6 +45,7 @@ class Settings(BaseSettings):
     s3_addressing_style: Literal["auto", "virtual", "path"] = "path"
     max_file_size_bytes: int = MAX_FILE_SIZE_BYTES
     default_quota_bytes: int = DEFAULT_QUOTA_BYTES
+    trash_retention_days: int = DEFAULT_TRASH_RETENTION_DAYS
     db_pool_size: int = 5
     db_max_overflow: int = 10
     rate_limit_enabled: bool = True
@@ -72,7 +74,12 @@ class Settings(BaseSettings):
             raise ValueError("DATABASE_URL must use the postgresql+asyncpg:// driver")
         return value
 
-    @field_validator("max_file_size_bytes", "default_quota_bytes", "db_pool_size")
+    @field_validator(
+        "max_file_size_bytes",
+        "default_quota_bytes",
+        "trash_retention_days",
+        "db_pool_size",
+    )
     @classmethod
     def require_positive_limits(cls, value: int) -> int:
         if value <= 0:

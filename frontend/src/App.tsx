@@ -8,6 +8,7 @@ import { LoginPage } from './pages/LoginPage'
 import { PublicSharePage } from './pages/PublicSharePage'
 import { RegisterPage } from './pages/RegisterPage'
 import { TrashPage } from './pages/TrashPage'
+import { WorkspacePage } from './pages/WorkspacePage'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -45,6 +46,7 @@ function AppRoutes() {
         <Route path="/shared" element={<DrivePage />} />
         <Route path="/starred" element={<DrivePage />} />
         <Route path="/trash" element={<TrashPage />} />
+        <Route path="/workspace" element={<WorkspacePage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -8,10 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.recursive import folder_subtree_cte
 from app.integrations.storage import StorageClient, StorageError
 from app.models.file import File
+from app.models.file_version import FileVersion
 from app.models.folder import Folder
 from app.models.link_share import LinkShare
 from app.models.share import Share
 from app.models.user import User
+from app.services.activity_service import record_activity
 from app.services.permission_service import (
     require_file_access,
     require_folder_access,
@@ -55,6 +57,15 @@ async def trash_file(db: AsyncSession, user: User, file_id: UUID) -> File:
         file.deleted_at = datetime.now(UTC)
         file.trashed_by_cascade = False
         await db.flush()
+        await record_activity(
+            db,
+            owner_id=file.owner_id,
+            actor_type="user",
+            actor_id=user.id,
+            action="file.trash",
+            resource_type="file",
+            resource_id=file.id,
+        )
         await db.refresh(file)
     return file
 
@@ -98,6 +109,15 @@ async def trash_folder(db: AsyncSession, user: User, folder_id: UUID) -> Folder:
         folder.deleted_at = now
         folder.trashed_by_cascade = False
         await db.flush()
+        await record_activity(
+            db,
+            owner_id=folder.owner_id,
+            actor_type="user",
+            actor_id=user.id,
+            action="folder.trash",
+            resource_type="folder",
+            resource_id=folder.id,
+        )
         await db.refresh(folder)
     return folder
 
@@ -156,6 +176,15 @@ async def restore_file(db: AsyncSession, user: User, file_id: UUID) -> File:
         file.deleted_at = None
         file.trashed_by_cascade = False
         await db.flush()
+        await record_activity(
+            db,
+            owner_id=file.owner_id,
+            actor_type="user",
+            actor_id=user.id,
+            action="file.restore",
+            resource_type="file",
+            resource_id=file.id,
+        )
         await db.refresh(file)
     return file
 
@@ -214,6 +243,15 @@ async def restore_folder(db: AsyncSession, user: User, folder_id: UUID) -> Folde
         folder.deleted_at = None
         folder.trashed_by_cascade = False
         await db.flush()
+        await record_activity(
+            db,
+            owner_id=folder.owner_id,
+            actor_type="user",
+            actor_id=user.id,
+            action="folder.restore",
+            resource_type="folder",
+            resource_id=folder.id,
+        )
         await db.refresh(folder)
     return folder
 
@@ -237,7 +275,10 @@ async def permanently_delete_file(
         if file is None:
             raise TrashItemNotFoundError("Trashed file not found")
         _ensure_upload_urls_expired([file])
-        await _delete_objects(storage, [file.storage_key])
+        version_keys = list(
+            await db.scalars(select(FileVersion.storage_key).where(FileVersion.file_id == file.id))
+        )
+        await _delete_objects(storage, [file.storage_key, *version_keys])
         await _delete_share_rows(db, [file.id], [])
         await db.delete(file)
 
@@ -343,7 +384,18 @@ async def _delete_folder_resources(
     folder_ids = [folder.id for folder in folders]
     file_ids = [file.id for file in files]
     _ensure_upload_urls_expired(files)
-    await _delete_objects(storage, [file.storage_key for file in files])
+    version_keys = (
+        list(
+            await db.scalars(
+                select(FileVersion.storage_key).where(FileVersion.file_id.in_(file_ids))
+            )
+        )
+        if file_ids
+        else []
+    )
+    storage_keys = [file.storage_key for file in files]
+    storage_keys.extend(version_keys)
+    await _delete_objects(storage, storage_keys)
     await _delete_share_rows(db, file_ids, folder_ids)
     if file_ids:
         await db.execute(delete(File).where(File.id.in_(file_ids)))

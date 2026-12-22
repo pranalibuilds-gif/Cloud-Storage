@@ -16,6 +16,7 @@ PREVIEWABLE_MIME_TYPES = frozenset(
     {"image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"}
 )
 _MISSING_OBJECT_CODES = {"404", "NoSuchKey", "NotFound"}
+_MISSING_MULTIPART_CODES = {"404", "NoSuchUpload", "NotFound"}
 
 
 class StorageError(RuntimeError):
@@ -49,6 +50,33 @@ class StorageClient(Protocol):
     async def head_object(self, storage_key: str) -> ObjectMetadata | None: ...
 
     async def delete_object(self, storage_key: str) -> bool: ...
+
+    def create_multipart_upload(
+        self,
+        storage_key: str,
+        content_type: str,
+    ) -> str | object: ...
+
+    def generate_presigned_part_url(
+        self,
+        storage_key: str,
+        upload_id: str,
+        part_number: int,
+        expires_in: int = 900,
+    ) -> str: ...
+
+    def complete_multipart_upload(
+        self,
+        storage_key: str,
+        upload_id: str,
+        parts: list[dict[str, object]],
+    ) -> str | object: ...
+
+    def abort_multipart_upload(
+        self,
+        storage_key: str,
+        upload_id: str,
+    ) -> bool | object: ...
 
 
 class S3StorageClient:
@@ -125,6 +153,97 @@ class S3StorageClient:
             )
         except BotoCoreError as error:
             raise StorageError("Unable to create a presigned download URL") from error
+
+    async def create_multipart_upload(
+        self,
+        storage_key: str,
+        content_type: str,
+    ) -> str:
+        try:
+            response = await asyncio.to_thread(
+                self.client.create_multipart_upload,
+                Bucket=self.bucket,
+                Key=storage_key,
+                ContentType=content_type,
+            )
+        except ClientError as error:
+            raise StorageError("Unable to create multipart object storage upload") from error
+        except BotoCoreError as error:
+            raise StorageError("Unable to create multipart object storage upload") from error
+
+        upload_id = response.get("UploadId")
+        if not isinstance(upload_id, str) or not upload_id:
+            raise StorageError("Object storage did not return a multipart upload ID")
+        return upload_id
+
+    def generate_presigned_part_url(
+        self,
+        storage_key: str,
+        upload_id: str,
+        part_number: int,
+        expires_in: int = 900,
+    ) -> str:
+        try:
+            return self.client.generate_presigned_url(
+                "upload_part",
+                Params={
+                    "Bucket": self.bucket,
+                    "Key": storage_key,
+                    "UploadId": upload_id,
+                    "PartNumber": part_number,
+                },
+                ExpiresIn=expires_in,
+                HttpMethod="PUT",
+            )
+        except BotoCoreError as error:
+            raise StorageError("Unable to create a presigned multipart part URL") from error
+
+    async def complete_multipart_upload(
+        self,
+        storage_key: str,
+        upload_id: str,
+        parts: list[dict[str, object]],
+    ) -> str:
+        try:
+            response = await asyncio.to_thread(
+                self.client.complete_multipart_upload,
+                Bucket=self.bucket,
+                Key=storage_key,
+                UploadId=upload_id,
+                MultipartUpload={"Parts": parts},
+            )
+        except ClientError as error:
+            raise StorageError("Unable to complete multipart object storage upload") from error
+        except BotoCoreError as error:
+            raise StorageError("Unable to complete multipart object storage upload") from error
+
+        etag = response.get("ETag")
+        if not isinstance(etag, str) or not etag:
+            raise StorageError("Object storage did not return a completed ETag")
+        return etag
+
+    async def abort_multipart_upload(
+        self,
+        storage_key: str,
+        upload_id: str,
+    ) -> bool:
+        try:
+            await asyncio.to_thread(
+                self.client.abort_multipart_upload,
+                Bucket=self.bucket,
+                Key=storage_key,
+                UploadId=upload_id,
+            )
+            return True
+        except ClientError as error:
+            error_response = error.response
+            code = str(error_response.get("Error", {}).get("Code", ""))
+            status_code = error_response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if code in _MISSING_MULTIPART_CODES or status_code == 404:
+                return True
+            raise StorageError("Unable to abort multipart object storage upload") from error
+        except BotoCoreError as error:
+            raise StorageError("Unable to abort multipart object storage upload") from error
 
     async def head_object(self, storage_key: str) -> ObjectMetadata | None:
         try:

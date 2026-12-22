@@ -152,6 +152,30 @@ Permanent deletion waits for any pending presigned upload URL to expire; those
 deletes return `409` so a still-valid PUT URL cannot create an orphaned object
 after its database row has been removed.
 
+## v2 API and client
+
+The v2 backend adds multipart uploads for files above 100 MB, five-version file
+history, workspace tags, owner-scoped quota controls, privacy-safe activity logs,
+and bounded activity/Trash retention. The React client exposes version history,
+tag attachment/filtering, quota and activity views, and multipart upload progress.
+
+The multipart flow is:
+
+`POST /api/v1/files/multipart/init` → presigned
+`POST /api/v1/files/multipart/{upload_id}/part-url` → credential-free S3 PUT parts
+→ `POST /api/v1/files/multipart/{upload_id}/complete` or `/abort`.
+
+Browser uploads do not send application cookies or CSRF headers to presigned
+object-storage URLs. Version, tag, quota, and activity operations continue to use
+the existing Axios cookie/CSRF client.
+
+Live object-storage verification remains environment-dependent. MinIO must be
+reachable at `127.0.0.1:9000` for local dual-backend checks, while Cloudflare R2
+requires `S3_ENDPOINT_URL`, `S3_REGION=auto`, `S3_BUCKET_NAME`,
+`S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY`. If these endpoints or credentials
+are unavailable, network checks should be reported as skipped rather than as
+passing live verification.
+
 ## Frontend
 
 The React + TypeScript + Vite client lives in `frontend/`. Start the API using

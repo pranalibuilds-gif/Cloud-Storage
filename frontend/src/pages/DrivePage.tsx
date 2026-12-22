@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useDropzone } from 'react-dropzone'
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -23,6 +23,8 @@ import {
   Star,
   Trash2,
   Upload,
+  History,
+  Tag,
   X,
 } from 'lucide-react'
 import { driveApi } from '../api/drive'
@@ -31,6 +33,7 @@ import type { DriveOutletContext } from '../components/DriveLayout'
 import { Modal } from '../components/Modal'
 import { PreviewModal } from '../components/PreviewModal'
 import { ShareModal } from '../components/ShareModal'
+import { TagManager, VersionModal } from '../components/V2Panels'
 import {
   useCreateFolder,
   useFolder,
@@ -38,6 +41,7 @@ import {
   useSharedWithMe,
   useToggleStar,
   useTrashItem,
+  useTags,
   useUploadFile,
 } from '../hooks/useDrive'
 import { useAuth } from '../hooks/useAuth'
@@ -68,6 +72,7 @@ interface UploadTask {
   progress: number
   status: 'preparing' | 'uploading' | 'verifying' | 'done' | 'error'
   error?: string
+  multipartUploadId?: string
 }
 
 interface PreviewState {
@@ -185,6 +190,7 @@ export function DrivePage() {
   const sharedQuery = useSharedWithMe(isSharedPage)
   const createFolderMutation = useCreateFolder()
   const uploadFileMutation = useUploadFile()
+  const tagsQuery = useTags()
   const toggleStarMutation = useToggleStar()
   const trashItemMutation = useTrashItem()
   const [folderDialog, setFolderDialog] = useState(false)
@@ -198,6 +204,9 @@ export function DrivePage() {
   const [moveFolderId, setMoveFolderId] = useState('')
   const [uploads, setUploads] = useState<UploadTask[]>([])
   const [uploadDrawerOpen, setUploadDrawerOpen] = useState(true)
+  const [versionTarget, setVersionTarget] = useState<FileItem | null>(null)
+  const [tagTarget, setTagTarget] = useState<FileItem | null>(null)
+  const [taggedFiles, setTaggedFiles] = useState<FileItem[] | null>(null)
 
   const invalidate = async () => {
     await Promise.all([
@@ -205,6 +214,16 @@ export function DrivePage() {
       queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }),
     ])
   }
+
+  useEffect(() => {
+    const tagId = params.get('tag')
+    if (!tagId) {
+      return
+    }
+    void driveApi.filterByTags([tagId])
+      .then(setTaggedFiles)
+      .catch((error) => setPageError(getErrorMessage(error)))
+  }, [params])
 
   const onDrop = async (files: File[]) => {
     if (files.length === 0) return
@@ -235,6 +254,7 @@ export function DrivePage() {
             if (phase === 'verifying') update({ status: phase, progress: 100 })
             else update({ status: phase })
           },
+          onUploadId: (multipartUploadId) => update({ multipartUploadId }),
         })
         update({ status: 'done' })
       } catch (error) {
@@ -283,6 +303,15 @@ export function DrivePage() {
         file,
       })),
     ]
+  }
+
+  if (taggedFiles && params.get('tag')) {
+    entries = taggedFiles.map((file) => ({
+      ...file,
+      resource_type: 'file' as const,
+      owner_id: user?.id,
+      file,
+    }))
   }
 
   if (sortBy === 'size_bytes') {
@@ -458,6 +487,31 @@ export function DrivePage() {
       </div>
 
       <section className="file-section">
+        {(tagsQuery.data?.length ?? 0) > 0 && (
+          <div className="tag-filter-chips">
+            <button
+              className={!params.get('tag') ? 'active' : ''}
+              onClick={() => {
+                const next = new URLSearchParams(params)
+                next.delete('tag')
+                setParams(next)
+              }}
+              type="button"
+            >All tags</button>
+            {tagsQuery.data?.map((tag) => (
+              <button
+                className={params.get('tag') === tag.id ? 'active' : ''}
+                key={tag.id}
+                onClick={() => {
+                  const next = new URLSearchParams(params)
+                  next.set('tag', tag.id)
+                  setParams(next)
+                }}
+                type="button"
+              >{tag.name}</button>
+            ))}
+          </div>
+        )}
         <div className="file-section-heading">
           <div>
             <h2>{isSearch ? `${searchQuery.data?.total ?? 0} results` : isSharedPage ? 'Shared items' : 'Files and folders'}</h2>
@@ -510,6 +564,12 @@ export function DrivePage() {
                 {menuId === entry.id && (
                   <div className="entry-menu">
                     {entry.resource_type === 'file' && <button onClick={() => void openPreview(entry)} type="button"><FileImage size={15} /> Preview</button>}
+                    {entry.resource_type === 'file' && entry.file && (
+                      <>
+                        <button onClick={() => { setVersionTarget(entry.file ?? null); setMenuId(null) }} type="button"><History size={15} /> Version history</button>
+                        <button onClick={() => { setTagTarget(entry.file ?? null); setMenuId(null) }} type="button"><Tag size={15} /> Manage tags</button>
+                      </>
+                    )}
                     <button onClick={() => void toggleStar(entry)} type="button"><Star size={15} /> {entry.is_starred ? 'Remove from starred' : 'Add to starred'}</button>
                     {entry.owner_id === user?.id && (
                       <>
@@ -585,6 +645,8 @@ export function DrivePage() {
           previewUrl={preview.previewUrl}
         />
       )}
+      {versionTarget && <VersionModal file={versionTarget} onClose={() => setVersionTarget(null)} />}
+      {tagTarget && <TagManager file={tagTarget} onClose={() => setTagTarget(null)} />}
 
       {uploads.length > 0 && uploadDrawerOpen && (
         <aside aria-label="Upload progress" className="upload-drawer">
@@ -604,6 +666,20 @@ export function DrivePage() {
                   {(task.status === 'uploading' || task.status === 'verifying') && <div className="upload-progress"><span style={{ width: `${task.progress}%` }} /></div>}
                 </div>
                 {task.status === 'error' && <button aria-label={`Dismiss ${task.name}`} className="icon-button" onClick={() => setUploads((current) => current.filter((entry) => entry.id !== task.id))} type="button"><X size={15} /></button>}
+                {task.status === 'uploading' && task.multipartUploadId && (
+                  <button
+                    aria-label={`Abort ${task.name}`}
+                    className="icon-button subtle-danger"
+                    onClick={() => {
+                      void driveApi.abortMultipart(task.multipartUploadId as string).then(() => {
+                        setUploads((current) => current.map((entry) => entry.id === task.id
+                          ? { ...entry, status: 'error', error: 'Upload aborted' }
+                          : entry))
+                      }).catch((error) => setPageError(getErrorMessage(error)))
+                    }}
+                    type="button"
+                  ><X size={15} /></button>
+                )}
               </div>
             ))}
           </div>

@@ -10,6 +10,7 @@ from app.models.file import File
 from app.models.folder import Folder
 from app.models.share import Share
 from app.models.user import User
+from app.services.activity_service import record_activity
 
 ResourceType = Literal["file", "folder"]
 ShareRole = Literal["viewer", "editor"]
@@ -113,6 +114,16 @@ async def create_or_update_share(
         share = await db.scalar(statement)
         if share is None:
             raise RuntimeError("Share upsert did not return a share")
+        await record_activity(
+            db,
+            owner_id=owner.id,
+            actor_type="user",
+            actor_id=owner.id,
+            action="share.create",
+            resource_type=resource_type,
+            resource_id=resource_id,
+            metadata={"role": role},
+        )
     return share, target.email
 
 
@@ -151,6 +162,15 @@ async def revoke_share(db: AsyncSession, owner: User, share_id: UUID) -> None:
         except ShareNotFoundError as error:
             raise ShareOwnerOnlyError("Only the resource owner can revoke this share") from error
         await db.delete(share)
+        await record_activity(
+            db,
+            owner_id=owner.id,
+            actor_type="user",
+            actor_id=owner.id,
+            action="share.revoke",
+            resource_type=share.resource_type,
+            resource_id=share.resource_id,
+        )
 
 
 async def list_shared_with_me(db: AsyncSession, user: User) -> list[SharedResource]:

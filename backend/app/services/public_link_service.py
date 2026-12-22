@@ -18,6 +18,7 @@ from app.models.file import File
 from app.models.folder import Folder
 from app.models.link_share import LinkShare
 from app.models.user import User
+from app.services.activity_service import record_activity, record_public_visitor_activity
 from app.services.folder_service import FolderContents, get_breadcrumbs
 
 ResourceType = Literal["file", "folder"]
@@ -110,6 +111,15 @@ async def create_public_link(
         db.add(link)
         await db.flush()
         await db.refresh(link)
+        await record_activity(
+            db,
+            owner_id=owner.id,
+            actor_type="user",
+            actor_id=owner.id,
+            action="public_link.create",
+            resource_type=resource_type,
+            resource_id=resource_id,
+        )
     return CreatedPublicLink(link, token, resource.name)
 
 
@@ -165,6 +175,15 @@ async def revoke_public_link(
                 "Only the resource owner can revoke public links"
             ) from error
         link.revoked_at = datetime.now(UTC)
+        await record_activity(
+            db,
+            owner_id=owner.id,
+            actor_type="user",
+            actor_id=owner.id,
+            action="public_link.revoke",
+            resource_type=link.resource_type,
+            resource_id=link.resource_id,
+        )
 
 
 async def get_active_public_link(
@@ -312,4 +331,12 @@ async def get_public_file_access(
         inline=inline and previewable,
         expires_in=expires_in,
     )
+    await record_public_visitor_activity(
+        db,
+        owner_id=file.owner_id,
+        action="public_link.download",
+        resource_type="file",
+        resource_id=file.id,
+    )
+    await db.commit()
     return PublicFileAccess(url, expires_in, previewable)

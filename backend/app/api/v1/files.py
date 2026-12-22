@@ -64,7 +64,7 @@ async def init_file_upload(
         )
     except FileSizeLimitError as error:
         raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail={
                 "code": "file_too_large",
                 "maximum_bytes": error.maximum_bytes,
@@ -72,7 +72,7 @@ async def init_file_upload(
         ) from error
     except QuotaExceededError as error:
         raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail={
                 "code": "quota_exceeded",
                 "used_bytes": error.used_bytes,

@@ -74,7 +74,7 @@ async def get_resource_shares(
     db: DatabaseSession,
 ) -> ShareListResponse:
     if resource_type not in {"file", "folder"}:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY)
     try:
         shares = await list_resource_shares(
             db,

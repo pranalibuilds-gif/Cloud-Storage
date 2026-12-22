@@ -1,17 +1,21 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.permissions import AccessRole, get_folder_role
 from app.models.file import File
+from app.models.file_version import FileVersion
 from app.models.folder import Folder
+from app.models.multipart_upload import MultipartUpload
 from app.models.user import User
 from app.services.permission_service import FolderPermissionDeniedError
 
 UPLOAD_RESERVATION_MINUTES = 15
+MIN_QUOTA_BYTES = 0
+MAX_QUOTA_BYTES = 1_099_511_627_776
 
 
 class FileSizeLimitError(ValueError):
@@ -33,19 +37,46 @@ class FolderUnavailableError(ValueError):
 
 
 async def get_user_used_bytes(db: AsyncSession, user_id: UUID) -> int:
-    used_bytes = await db.scalar(
+    file_bytes = await db.scalar(
         select(func.coalesce(func.sum(File.size_bytes), 0)).where(
             File.owner_id == user_id,
+            ~exists().where(
+                FileVersion.file_id == File.id,
+            ),
             or_(
-                File.status == "active",
+                and_(
+                    File.status == "active",
+                ),
                 and_(
                     File.status == "pending",
                     File.upload_expires_at > func.now(),
+                    ~exists().where(
+                        MultipartUpload.file_id == File.id,
+                        MultipartUpload.status == "pending",
+                        MultipartUpload.expires_at > func.now(),
+                    ),
                 ),
             ),
         )
     )
-    return int(used_bytes or 0)
+    multipart_bytes = await db.scalar(
+        select(func.coalesce(func.sum(MultipartUpload.declared_size_bytes), 0)).where(
+            MultipartUpload.owner_id == user_id,
+            MultipartUpload.status == "pending",
+            MultipartUpload.expires_at > func.now(),
+        )
+    )
+    version_bytes = await db.scalar(
+        select(func.coalesce(func.sum(FileVersion.size_bytes), 0))
+        .join(
+            File,
+            File.id == FileVersion.file_id,
+        )
+        .where(
+            File.owner_id == user_id,
+        )
+    )
+    return int((file_bytes or 0) + (multipart_bytes or 0) + (version_bytes or 0))
 
 
 async def reserve_quota_and_create_pending_file(

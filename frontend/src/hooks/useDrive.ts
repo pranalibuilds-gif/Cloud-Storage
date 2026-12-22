@@ -85,12 +85,18 @@ export function useUploadFile() {
       folderId,
       onProgress,
       onPhase,
+      onUploadId,
     }: {
       file: File
       folderId: string | null
       onProgress: (progress: number) => void
       onPhase: (phase: 'uploading' | 'verifying') => void
+      onUploadId?: (uploadId: string) => void
     }): Promise<FileItem> => {
+      if (file.size > 100 * 1024 * 1024) {
+        onPhase('uploading')
+        return driveApi.multipartUpload(file, folderId, onProgress, onUploadId)
+      }
       const upload = await driveApi.initUpload(file, folderId)
       onPhase('uploading')
       await driveApi.uploadBlob(upload.upload_url, file, onProgress)
@@ -222,5 +228,34 @@ export function useEmptyTrash() {
   return useMutation({
     mutationFn: driveApi.emptyTrash,
     onSuccess: invalidate,
+  })
+}
+
+export function useVersions(fileId: string | null) {
+  return useQuery({
+    queryKey: ['versions', fileId],
+    queryFn: () => driveApi.listVersions(fileId as string),
+    enabled: Boolean(fileId),
+  })
+}
+
+export function useTags(search?: string) {
+  return useQuery({
+    queryKey: ['tags', search ?? ''],
+    queryFn: () => driveApi.listTags(search),
+  })
+}
+
+export function useQuota() {
+  return useQuery({
+    queryKey: ['quota', 'me'],
+    queryFn: driveApi.quota,
+  })
+}
+
+export function useActivities(offset = 0) {
+  return useQuery({
+    queryKey: ['activities', offset],
+    queryFn: () => driveApi.activities(50, offset),
   })
 }

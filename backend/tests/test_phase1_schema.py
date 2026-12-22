@@ -3,7 +3,19 @@ from sqlalchemy.orm import configure_mappers
 
 from app.core.config import DEFAULT_QUOTA_BYTES, MAX_FILE_SIZE_BYTES, Settings
 from app.db.base import Base
-from app.models import File, Folder, LinkShare, RefreshToken, Share, User
+from app.models import (
+    Activity,
+    File,
+    FileTag,
+    FileVersion,
+    Folder,
+    LinkShare,
+    MultipartUpload,
+    RefreshToken,
+    Share,
+    Tag,
+    User,
+)
 
 
 def test_phase1_models_are_registered_with_expected_tables() -> None:
@@ -15,6 +27,11 @@ def test_phase1_models_are_registered_with_expected_tables() -> None:
         "files",
         "shares",
         "link_shares",
+        "file_versions",
+        "multipart_uploads",
+        "tags",
+        "file_tags",
+        "activities",
     }
     assert all(
         model.__table__.metadata is Base.metadata
@@ -25,6 +42,11 @@ def test_phase1_models_are_registered_with_expected_tables() -> None:
             File,
             Share,
             LinkShare,
+            FileVersion,
+            MultipartUpload,
+            Tag,
+            FileTag,
+            Activity,
         )
     )
 
@@ -41,6 +63,27 @@ def test_domain_constraints_and_pending_upload_index_are_present() -> None:
         index for index in File.__table__.indexes if index.name == "ix_files_pending_expiration"
     )
     assert str(pending_index.dialect_options["postgresql"]["where"]) == "status = 'pending'"
+
+
+def test_v2_schema_constraints_indexes_and_redaction_are_present() -> None:
+    assert any(
+        {column.name for column in constraint.columns} == {"file_id", "version_number"}
+        for constraint in FileVersion.__table__.constraints
+    )
+    assert any(
+        {column.name for column in constraint.columns} == {"file_id", "tag_id"}
+        for constraint in FileTag.__table__.constraints
+    )
+    assert any(index.name == "ix_activities_owner_created" for index in Activity.__table__.indexes)
+    assert any(
+        index.name == "ix_multipart_uploads_expiry" for index in MultipartUpload.__table__.indexes
+    )
+    assert any(index.name == "ix_file_tags_tag_file" for index in FileTag.__table__.indexes)
+
+    activity_columns = {column.name for column in Activity.__table__.columns}
+    assert "ip_address" not in activity_columns
+    assert "user_agent" not in activity_columns
+    assert "metadata" in activity_columns
 
 
 def test_settings_validate_required_secrets_and_phase1_limits() -> None:
