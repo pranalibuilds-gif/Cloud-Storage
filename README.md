@@ -1,12 +1,14 @@
 # Cloud Drive MVP
 
-Phase 1 establishes the local PostgreSQL/MinIO environment, async database layer,
-initial domain schema, and database health endpoint. Phase 2 adds cookie-based
-authentication, refresh-token rotation, CSRF protection, and Google OAuth. Phase 3
-adds S3-compatible uploads, quota reservations, file access URLs, and expired-upload
-cleanup.
-Phase 6 adds IP-keyed authentication throttling, security response headers,
-sanitized server errors, and a non-root production container.
+Cloud Drive is a self-hosted file storage application with cookie-based
+authentication, file and folder management, sharing, public links, search,
+version history, tags, quotas, and activity history.
+
+The backend is an async FastAPI service using PostgreSQL, SQLAlchemy, and Alembic;
+file content is stored through an S3-compatible adapter (MinIO locally, or a
+service such as Cloudflare R2). The React, TypeScript, and Vite frontend talks to
+the API through a same-origin development proxy. The API lifespan also runs
+periodic cleanup for expired uploads, old activities, and expired Trash.
 
 ## Local setup
 
@@ -205,11 +207,31 @@ npm.cmd run build
 
 ## Validation
 
-From the repository root:
+Backend checks (from the repository root):
 
 ```powershell
 Set-Location backend
+uv sync
 uv run pytest
 uv run ruff check app tests alembic
 uv run ruff format --check app tests alembic
+uv run alembic upgrade head
 ```
+
+`alembic upgrade head` applies migrations to the configured PostgreSQL database.
+To validate migration ordering and generate SQL without connecting to a database,
+run `uv run alembic upgrade head --sql` from `backend/`.
+
+Frontend checks (from the repository root):
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run lint
+npm.cmd run typecheck
+npm.cmd run build
+```
+
+The backend tests and live migration command require a reachable PostgreSQL
+instance with the credentials in `.env`. Local end-to-end storage checks also
+require MinIO; these external services are not exercised by the frontend build.
